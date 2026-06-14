@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spring Workers — CS 329</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:         #0d1117;
+      --surface:    #161b22;
+      --surface2:   #21262d;
+      --border:     #30363d;
+      --border2:    #444c56;
+      --text:       #e6edf3;
+      --muted:      #7d8590;
+      --faint:      #3d444d;
+
+      --green:      #238636;
+      --green-bg:   #0a1f0d;
+      --green-hi:   #3fb950;
+
+      --amber:      #d29922;
+      --amber-bg:   #221a00;
+      --amber-hi:   #e3b341;
+
+      --blue:       #1f6feb;
+      --blue-bg:    #071426;
+      --blue-hi:    #58a6ff;
+
+      --p1:         #f47067;
+      --p1-bg:      #2b0e0b;
+      --p2:         #4ac26b;
+      --p2-bg:      #0b2014;
+      --p3:         #79c0ff;
+      --p3-bg:      #071426;
+
+      --loader:     #bb9af7;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    /* ── Layout shell ── */
+    .app { display: grid; grid-template-rows: auto 1fr; height: 100vh; }
+
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      height: 52px;
+      flex-shrink: 0;
+    }
+
+    .topbar-title {
+      font-size: 15px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .topbar-sub {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: monospace;
+      margin-left: 4px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 500;
+      border: 1px solid;
+    }
+
+    .spacer { flex: 1; }
+
+    .body { display: grid; grid-template-columns: 260px 1fr; height: 100%; overflow: hidden; }
+
+    /* ── Sidebar ── */
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      overflow-y: auto;
+    }
+
+    .sidebar-section-title {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .slider-row label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .slider-row .slider-val {
+      font-weight: 600;
+      color: var(--amber-hi);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--amber);
+      cursor: pointer;
+    }
+
+    .btn { display: flex; align-items: center; gap: 6px; }
+
+    button {
+      width: 100%;
+      padding: 7px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border2);
+      background: var(--surface2);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    button:hover:not(:disabled) { background: #2d333b; border-color: var(--border2); }
+    button:active:not(:disabled) { transform: scale(0.98); }
+    button:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    .btn-play  { background: #112b17; border-color: var(--green);  color: var(--green-hi); }
+    .btn-play:hover:not(:disabled)  { background: #163820; }
+    .btn-pause { background: #2b1e00; border-color: var(--amber);  color: var(--amber-hi); }
+    .btn-pause:hover:not(:disabled) { background: #3a2900; }
+
+    .progress-bar-wrap {
+      background: var(--surface2);
+      border-radius: 4px;
+      height: 4px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .progress-bar-inner {
+      height: 100%;
+      background: var(--blue);
+      border-radius: 4px;
+      transition: width 0.2s;
+    }
+
+    .progress-label {
+      font-size: 11px;
+      color: var(--faint);
+      font-family: monospace;
+      text-align: right;
+      margin-top: 4px;
+    }
+
+    /* ── Picker status ── */
+    .picker-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      margin-bottom: 6px;
+      transition: all 0.2s;
+    }
+
+    .picker-avatar {
+      width: 28px; height: 28px;
+      border-radius: 50%;
+      border: 1px solid;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px;
+      flex-shrink: 0;
+      transition: all 0.2s;
+    }
+
+    .picker-name  { font-size: 12px; font-weight: 600; }
+    .picker-status { font-size: 10px; color: var(--muted); margin-top: 1px; }
+
+    /* mutex indicator */
+    .mutex-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      font-size: 11px;
+    }
+
+    .mutex-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* ── Main content ── */
+    .main {
+      display: grid;
+      grid-template-rows: 1fr auto;
+      overflow: hidden;
+    }
+
+    .viz-area {
+      display: grid;
+      grid-template-columns: 1fr 160px 1fr;
+      gap: 12px;
+      padding: 16px;
+      overflow: hidden;
+      align-items: start;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      overflow: hidden;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .panel-title {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--muted);
+    }
+
+    .panel-meta { margin-left: auto; font-size: 11px; color: var(--faint); }
+
+    /* Tree */
+    #tree-grid {
+      display: grid;
+      gap: 3px;
+    }
+
+    .fruit {
+      border-radius: 50%;
+      aspect-ratio: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 600;
+      transition: all 0.2s;
+      cursor: default;
+      font-family: monospace;
+    }
+
+    .fruit.on-tree  { background: var(--green-bg);  color: var(--green-hi); border: 1px solid #1a3a1a; }
+    .fruit.picked   { background: #0d1117;           color: var(--faint);    border: 1px solid var(--border); }
+    .fruit.active   { background: var(--amber-bg);   color: var(--amber-hi); border: 1px solid var(--amber); box-shadow: 0 0 8px #d2992240; }
+
+    /* Crate */
+    #crate-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 3px;
+    }
+
+    .crate-slot {
+      height: 26px;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9px;
+      font-weight: 700;
+      font-family: monospace;
+      border: 1px solid;
+      transition: all 0.2s;
+    }
+
+    .crate-slot.empty  { background: #0a0e13; border-color: var(--border); color: transparent; }
+    .crate-slot.filled { background: var(--amber-bg); border-color: #3d2800; color: var(--amber-hi); }
+    .crate-slot.new-0  { background: var(--p1-bg); border-color: var(--p1); color: var(--p1); }
+    .crate-slot.new-1  { background: var(--p2-bg); border-color: var(--p2); color: var(--p2); }
+    .crate-slot.new-2  { background: var(--p3-bg); border-color: var(--p3); color: var(--p3); }
+
+    .fill-bar { margin-top: 8px; height: 3px; background: var(--surface2); border-radius: 2px; overflow: hidden; }
+    .fill-bar-inner { height: 100%; border-radius: 2px; background: var(--amber); transition: width 0.3s; }
+
+    .loading-notice {
+      display: none;
+      font-size: 10px;
+      color: var(--loader);
+      text-align: center;
+      margin-top: 8px;
+      font-weight: 600;
+    }
+
+    /* Truck */
+    #truck-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 340px;
+      overflow-y: auto;
+    }
+
+    .truck-empty { font-size: 12px; color: var(--faint); font-style: italic; }
+
+    .crate-card {
+      background: var(--blue-bg);
+      border: 1px solid #122040;
+      border-radius: 6px;
+      padding: 6px 8px;
+      transition: all 0.3s;
+    }
+
+    .crate-card.fresh { border-color: var(--blue); box-shadow: 0 0 10px #1f6feb22; }
+
+    .crate-card-hdr {
+      font-size: 10px;
+      font-weight: 600;
+      color: #2a4a7a;
+      margin-bottom: 4px;
+    }
+
+    .crate-card.fresh .crate-card-hdr { color: var(--blue-hi); }
+
+    .fruit-tags { display: flex; flex-wrap: wrap; gap: 2px; }
+
+    .fruit-tag {
+      font-size: 9px;
+      background: #0a1828;
+      color: #3a6aaa;
+      border: 1px solid #122040;
+      border-radius: 3px;
+      padding: 1px 4px;
+      font-family: monospace;
+    }
+
+    /* ── Log ── */
+    .log-panel {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 0 16px;
+    }
+
+    .log-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 34px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--faint);
+    }
+
+    #log-scroll {
+      height: 130px;
+      overflow-y: auto;
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 11px;
+      padding-bottom: 8px;
+    }
+
+    .log-entry {
+      padding: 1px 6px;
+      border-left: 2px solid transparent;
+      border-radius: 0 3px 3px 0;
+      margin-bottom: 1px;
+      line-height: 1.7;
+      transition: all 0.15s;
+    }
+
+    .log-entry.cur { background: var(--surface2); }
+
+    .log-num { color: var(--faint); margin-right: 8px; user-select: none; }
+
+    /* Done banner */
+    #done-banner {
+      display: none;
+      position: fixed;
+      top: 64px;
+      right: 16px;
+      background: #0f2f14;
+      border: 1px solid var(--green);
+      border-radius: 8px;
+      padding: 10px 14px;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 8px 24px #00000066;
+      z-index: 100;
+      max-width: 280px;
+    }
+
+    #done-banner.show { display: flex; }
+
+    .done-title { font-size: 13px; font-weight: 600; color: var(--green-hi); }
+    .done-sub   { font-size: 11px; color: #3fb95066; margin-top: 2px; }
+
+    /* scrollbars */
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--border2); }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Top bar -->
+  <header class="topbar">
+    <div class="topbar-title">
+      🌳 Spring Workers
+      <span class="topbar-sub">CS 329 · Operating Systems</span>
+    </div>
+    <div class="spacer"></div>
+    <span class="badge" style="background:#0a1f0d;border-color:var(--green);color:var(--green-hi)" id="badge-pickers">3 pickers</span>
+    <span class="badge" style="background:var(--amber-bg);border-color:var(--amber);color:var(--amber-hi)" id="badge-crate">crate = 12</span>
+    <span class="badge" style="background:var(--blue-bg);border-color:var(--blue);color:var(--blue-hi)">pthread mutex + condvars</span>
+  </header>
+
+  <div class="body">
+
+    <!-- Sidebar -->
+    <aside class="sidebar">
+
+      <!-- Simulation params -->
+      <div>
+        <div class="sidebar-section-title">Parameters</div>
+
+        <div class="slider-row">
+          <label>Fruits on tree <span class="slider-val" id="lbl-fruits">12</span></label>
+          <input type="range" id="sl-fruits" min="0" max="48" value="12" step="1">
+        </div>
+
+        <div class="slider-row">
+          <label>Pickers (NUM_PICKERS) <span class="slider-val" id="lbl-pickers">3</span></label>
+          <input type="range" id="sl-pickers" min="1" max="6" value="3" step="1">
+        </div>
+
+        <div class="slider-row">
+          <label>Crate size (CRATE_SIZE) <span class="slider-val" id="lbl-crate">12</span></label>
+          <input type="range" id="sl-crate" min="2" max="20" value="12" step="1">
+        </div>
+
+        <div class="slider-row">
+          <label>Speed <span class="slider-val" id="lbl-speed" style="color:var(--muted)">3×</span></label>
+          <input type="range" id="sl-speed" min="0" max="4" value="2" step="1">
+        </div>
+      </div>
+
+      <!-- Playback -->
+      <div>
+        <div class="sidebar-section-title">Playback</div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <button id="btn-play" class="btn-play">▶ Play</button>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+            <button id="btn-step">⏭ Step</button>
+            <button id="btn-reset">↺ Reset</button>
+          </div>
+        </div>
+        <div class="progress-bar-wrap" style="margin-top:10px">
+          <div class="progress-bar-inner" id="progress-bar" style="width:0%"></div>
+        </div>
+        <div class="progress-label" id="progress-lbl">1 / 1</div>
+      </div>
+
+      <!-- Mutex state -->
+      <div>
+        <div class="sidebar-section-title">Synchronization</div>
+        <div class="mutex-bar" id="mutex-bar">
+          <div class="mutex-dot" id="mutex-dot" style="background:var(--green-hi)"></div>
+          <span id="mutex-text" style="color:var(--muted)">Mutex: available</span>
+        </div>
+        <div style="margin-top:8px;font-size:10px;color:var(--faint);line-height:1.8;font-family:monospace">
+          pthread_mutex_t mutex<br>
+          pthread_cond_t cond_loader<br>
+          pthread_cond_t cond_pickers
+        </div>
+      </div>
+
+      <!-- Picker status -->
+      <div>
+        <div class="sidebar-section-title">Pickers</div>
+        <div id="pickers-panel"></div>
+      </div>
+
+    </aside>
+
+    <!-- Main -->
+    <main class="main">
+
+      <div class="viz-area">
+
+        <!-- Tree -->
+        <div class="panel">
+          <div class="panel-header">
+            <span style="font-size:16px">🌳</span>
+            <span class="panel-title">Tree</span>
+            <span class="panel-meta" id="tree-meta">12 / 12</span>
+          </div>
+          <div id="tree-grid"></div>
+        </div>
+
+        <!-- Crate -->
+        <div class="panel">
+          <div class="panel-header">
+            <span style="font-size:16px">📦</span>
+            <span class="panel-title">Crate</span>
+          </div>
+          <div style="font-size:11px;color:var(--faint);text-align:center;margin-bottom:6px" id="crate-meta">0 / 12</div>
+          <div id="crate-grid"></div>
+          <div class="fill-bar"><div class="fill-bar-inner" id="fill-inner" style="width:0%"></div></div>
+          <div class="loading-notice" id="loading-notice">⤴ Loading onto truck…</div>
+        </div>
+
+        <!-- Truck -->
+        <div class="panel">
+          <div class="panel-header">
+            <span style="font-size:16px">🚛</span>
+            <span class="panel-title">Truck</span>
+            <span class="panel-meta" id="truck-meta">0 crates</span>
+          </div>
+          <div id="truck-list"><p class="truck-empty">Awaiting first crate…</p></div>
+        </div>
+
+      </div>
+
+      <!-- Log -->
+      <div class="log-panel">
+        <div class="log-header">
+          <span>📋</span> Event log
+          <span style="margin-left:auto;font-weight:400;text-transform:none;letter-spacing:0;font-family:monospace" id="log-actor-lbl"></span>
+        </div>
+        <div id="log-scroll"></div>
+      </div>
+
+    </main>
+  </div>
+</div>
+
+<!-- Done banner -->
+<div id="done-banner">
+  <span style="font-size:20px">✅</span>
+  <div>
+    <div class="done-title">Simulation complete</div>
+    <div class="done-sub" id="done-sub"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ────────────────────────────────────────────────
+   * Config & state
+   * ──────────────────────────────────────────────── */
+  const SPEEDS      = [1500, 700, 300, 120, 40];
+  const SPEED_LBLS  = ['1×', '2×', '3×', '5×', '10×'];
+
+  const PCOLORS = ['var(--p1)', 'var(--p2)', 'var(--p3)', '#f0a050', '#c084fc', '#34d399'];
+  const PBGS    = ['var(--p1-bg)', 'var(--p2-bg)', 'var(--p3-bg)', '#1e1200', '#200b2c', '#082214'];
+  const PBDS    = ['var(--p1)', 'var(--p2)', 'var(--p3)', '#7a5020', '#8040c0', '#20a060'];
+
+  let n       = 12;   // fruits
+  let np      = 3;    // pickers
+  let cs      = 12;   // crate size
+  let speed   = 2;
+  let steps   = [];
+  let idx     = 0;
+  let running = false;
+  let timer   = null;
+
+  /* ────────────────────────────────────────────────
+   * Simulation
+   * ──────────────────────────────────────────────── */
+  function simulate(nFruits, numPickers, crateSize) {
+    const out = [];
+    let ti = 0, crate = [], truck = [];
+    let done = Array(numPickers).fill(false), alive = numPickers;
+
+    const pnames = Array.from({length: numPickers}, (_, i) => 'Picker ' + (i + 1));
+
+    const snap = (x = {}) => ({
+      treeIndex : ti,
+      crate     : [...crate],
+      truck     : truck.map(c => [...c]),
+      done      : [...done],
+      ...x
+    });
+
+    const push = (log, actor, type, x = {}) =>
+      out.push({ log, actor, type, state: snap(x) });
+
+    push('Starting: ' + nFruits + ' fruit' + (nFruits !== 1 ? 's' : '') +
+         ', ' + numPickers + ' picker' + (numPickers !== 1 ? 's' : '') +
+         ', crate holds ' + crateSize,
+         -1, 'init');
+
+    if (nFruits === 0) {
+      push('Empty tree — truck departs with nothing.', -1, 'done', { finished: true });
+      return out;
+    }
+
+    let guard = 0;
+    while (alive > 0 && ++guard < 800000) {
+      for (let p = 0; p < numPickers; p++) {
+        if (done[p]) continue;
+
+        if (ti >= nFruits) {
+          done[p] = true; alive--;
+          push(pnames[p] + ': Tree bare — going home (' + (numPickers - alive) + '/' + numPickers + ' done)',
+               p, 'picker-done');
+
+          if (alive === 0) {
+            if (crate.length > 0) {
+              push('Loader: All pickers done — loading partial crate (' + crate.length + ' fruit' + (crate.length !== 1 ? 's' : '') + ')',
+                   -2, 'loading');
+              truck.push([...crate]); crate = [];
+              push('Loader: Crate #' + truck.length + ' secured on truck', -2, 'loaded');
+            }
+            push('Done! ' + truck.length + ' crate' + (truck.length !== 1 ? 's' : '') +
+                 ' — all ' + nFruits + ' fruit' + (nFruits !== 1 ? 's' : '') + ' packed',
+                 -1, 'done', { finished: true });
+            return out;
+          }
+          continue;
+        }
+
+        const f = ti + 1; ti++;
+        push(pnames[p] + ': Picked fruit #' + f + ' (' + (nFruits - ti) + ' left)',
+             p, 'pick', { activeFruit: f, activePicker: p });
+
+        crate.push(f);
+        push(pnames[p] + ': Placed fruit #' + f + ' → slot ' + crate.length + '/' + crateSize,
+             p, 'place', { justPlaced: f, activePicker: p });
+
+        if (crate.length === crateSize) {
+          push(pnames[p] + ': Crate FULL — pthread_cond_signal(cond_loader)', p, 'crate-full');
+          push('Loader: woke on cond_loader — moving crate to truck…', -2, 'loading');
+          truck.push([...crate]); crate = [];
+          push('Loader: Crate #' + truck.length + ' on truck — pthread_cond_broadcast(cond_pickers)',
+               -2, 'loaded');
+        }
+      }
+    }
+    return out;
+  }
+
+  /* ────────────────────────────────────────────────
+   * Log colors
+   * ──────────────────────────────────────────────── */
+  function logColor(s) {
+    if (s.actor >= 0)    return PCOLORS[s.actor] || 'var(--text)';
+    if (s.actor === -2)  return 'var(--loader)';
+    if (s.type === 'done') return 'var(--green-hi)';
+    return 'var(--muted)';
+  }
+
+  function logActorLabel(s) {
+    if (s.actor >= 0)   return 'Picker ' + (s.actor + 1);
+    if (s.actor === -2) return 'Loader';
+    return 'System';
+  }
+
+  /* ────────────────────────────────────────────────
+   * Render
+   * ──────────────────────────────────────────────── */
+  function render() {
+    const s  = steps[idx] || {};
+    const st = s.state || { treeIndex: 0, crate: [], truck: [], done: Array(np).fill(false) };
+    const atEnd = idx >= steps.length - 1;
+
+    /* Progress */
+    const pct = steps.length > 1 ? (idx / (steps.length - 1)) * 100 : 0;
+    document.getElementById('progress-bar').style.width = pct + '%';
+    document.getElementById('progress-lbl').textContent = (idx + 1) + ' / ' + steps.length;
+
+    /* Play button */
+    const pb = document.getElementById('btn-play');
+    if (running) {
+      pb.textContent = '⏸ Pause'; pb.className = 'btn-pause';
+    } else {
+      pb.textContent = '▶ Play'; pb.className = 'btn-play';
+    }
+    pb.disabled = atEnd && !running;
+    document.getElementById('btn-step').disabled = running || atEnd;
+
+    /* Mutex indicator */
+    const mutexDot  = document.getElementById('mutex-dot');
+    const mutexText = document.getElementById('mutex-text');
+    if (s.type === 'pick' || s.type === 'place' || s.type === 'crate-full') {
+      const p = s.actor;
+      mutexDot.style.background = PCOLORS[p] || 'var(--amber-hi)';
+      mutexText.textContent = 'Mutex: held by Picker ' + (p + 1);
+      mutexText.style.color = PCOLORS[p] || 'var(--amber-hi)';
+    } else if (s.type === 'loading' || s.type === 'loaded') {
+      mutexDot.style.background = 'var(--loader)';
+      mutexText.textContent = 'Mutex: held by Loader';
+      mutexText.style.color = 'var(--loader)';
+    } else {
+      mutexDot.style.background = 'var(--green-hi)';
+      mutexText.textContent = 'Mutex: available';
+      mutexText.style.color = 'var(--muted)';
+    }
+
+    /* Tree */
+    const treeCols = n <= 12 ? 3 : n <= 24 ? 6 : 8;
+    const tg = document.getElementById('tree-grid');
+    tg.style.gridTemplateColumns = 'repeat(' + treeCols + ', 1fr)';
+
+    if (n === 0) {
+      tg.innerHTML = '<p style="font-size:12px;color:var(--faint);font-style:italic">No fruits</p>';
+    } else {
+      const fs = n > 36 ? '8px' : n > 24 ? '9px' : '10px';
+      let h = '';
+      for (let i = 0; i < n; i++) {
+        const fn = i + 1;
+        const picked = fn <= st.treeIndex;
+        const active = fn === st.activeFruit;
+        const cls = active ? 'active' : picked ? 'picked' : 'on-tree';
+        h += '<div class="fruit ' + cls + '" style="font-size:' + fs + '" title="Fruit #' + fn + '">'
+           + (n <= 36 ? fn : '') + '</div>';
+      }
+      tg.innerHTML = h;
+    }
+    document.getElementById('tree-meta').textContent = Math.max(0, n - st.treeIndex) + ' / ' + n;
+
+    /* Crate */
+    let ch = '';
+    for (let i = 0; i < cs; i++) {
+      const fruit = st.crate[i];
+      const has   = fruit !== undefined;
+      const isNew = has && fruit === st.justPlaced && i === st.crate.length - 1;
+      const pi    = isNew ? st.activePicker : undefined;
+      let cls = 'crate-slot ';
+      if (pi !== undefined) cls += 'new-' + pi;
+      else if (has)         cls += 'filled';
+      else                  cls += 'empty';
+      ch += '<div class="' + cls + '">' + (has ? fruit : '') + '</div>';
+    }
+    document.getElementById('crate-grid').innerHTML = ch;
+    document.getElementById('crate-meta').textContent = st.crate.length + ' / ' + cs;
+    const barPct = (st.crate.length / cs) * 100;
+    const fi = document.getElementById('fill-inner');
+    fi.style.width = barPct + '%';
+    fi.style.background = st.crate.length === cs ? '#ffa500' : 'var(--amber)';
+    document.getElementById('loading-notice').style.display = s.type === 'loading' ? 'block' : 'none';
+
+    /* Truck */
+    document.getElementById('truck-meta').textContent = st.truck.length + ' crate' + (st.truck.length !== 1 ? 's' : '');
+    if (st.truck.length === 0) {
+      document.getElementById('truck-list').innerHTML = '<p class="truck-empty">Awaiting first crate…</p>';
+    } else {
+      let th = '';
+      st.truck.forEach((c, ci) => {
+        const fresh = ci === st.truck.length - 1 && s.type === 'loaded';
+        th += '<div class="crate-card' + (fresh ? ' fresh' : '') + '">'
+            + '<div class="crate-card-hdr">Crate #' + (ci + 1) + ' &middot; ' + c.length + '/' + cs + '</div>'
+            + '<div class="fruit-tags">'
+            + c.map(f => '<span class="fruit-tag">' + f + '</span>').join('')
+            + '</div></div>';
+      });
+      document.getElementById('truck-list').innerHTML = th;
+    }
+
+    /* Pickers */
+    let ph = '';
+    for (let p = 0; p < np; p++) {
+      const isDone   = st.done?.[p];
+      const isActive = st.activePicker === p && (s.type === 'pick' || s.type === 'place');
+      const stat = isDone ? 'Done for the day'
+                 : isActive && s.type === 'pick'  ? '↑ Picking from tree'
+                 : isActive && s.type === 'place' ? '→ Placing in crate'
+                 : 'Idle';
+      const color = PCOLORS[p] || 'var(--muted)';
+      const bg    = PBGS[p]    || '#222';
+      const bd    = PBDS[p]    || 'var(--border)';
+      const cardBg  = isDone ? 'var(--surface2)' : isActive ? bg  : 'var(--surface2)';
+      const cardBd  = isDone ? 'var(--border)'   : isActive ? bd  : 'var(--border)';
+      const nameCl  = isDone ? 'var(--muted)'    : color;
+      const avBg    = isDone ? 'var(--surface)'  : bg;
+      const avBd    = isDone ? 'var(--border)'   : bd;
+      const avColor = isDone ? 'var(--muted)'    : color;
+      ph += '<div class="picker-card" style="background:' + cardBg + ';border-color:' + cardBd + '">'
+          + '<div class="picker-avatar" style="background:' + avBg + ';border-color:' + avBd + ';color:' + avColor + '">'
+          + (isDone ? '👋' : '👷') + '</div>'
+          + '<div><div class="picker-name" style="color:' + nameCl + '">Picker ' + (p + 1) + '</div>'
+          + '<div class="picker-status">' + stat + '</div></div></div>';
+    }
+    document.getElementById('pickers-panel').innerHTML = ph;
+
+    /* Log */
+    const logEl = document.getElementById('log-scroll');
+    let lh = '';
+    for (let i = 0; i <= idx; i++) {
+      const ls  = steps[i];
+      const cur = i === idx;
+      const col = logColor(ls);
+      lh += '<div class="log-entry' + (cur ? ' cur' : '') + '"'
+          + ' style="color:' + col + ';opacity:' + (cur ? 1 : 0.4) + ';'
+          + 'border-left:2px solid ' + (cur ? col : 'transparent') + '">'
+          + '<span class="log-num">' + String(i + 1).padStart(3, '0') + '</span>'
+          + ls.log + '</div>';
+    }
+    logEl.innerHTML = lh;
+    logEl.scrollTop = logEl.scrollHeight;
+
+    /* Actor label */
+    document.getElementById('log-actor-lbl').textContent = s.log ? logActorLabel(s) : '';
+
+    /* Done banner */
+    const banner = document.getElementById('done-banner');
+    if (st.finished) {
+      banner.classList.add('show');
+      document.getElementById('done-sub').textContent =
+        n + ' fruit' + (n !== 1 ? 's' : '') +
+        ' packed into ' + st.truck.length + ' crate' + (st.truck.length !== 1 ? 's' : '') + ' on the truck';
+    } else {
+      banner.classList.remove('show');
+    }
+
+    /* Badges */
+    document.getElementById('badge-pickers').textContent = np + ' picker' + (np !== 1 ? 's' : '');
+    document.getElementById('badge-crate').textContent   = 'crate = ' + cs;
+  }
+
+  /* ────────────────────────────────────────────────
+   * Control helpers
+   * ──────────────────────────────────────────────── */
+  function reset() {
+    clearInterval(timer);
+    running = false;
+    steps   = simulate(n, np, cs);
+    idx     = 0;
+    document.getElementById('done-banner').classList.remove('show');
+    render();
+  }
+
+  function tick() {
+    if (idx >= steps.length - 1) {
+      clearInterval(timer); running = false; render(); return;
+    }
+    idx++; render();
+  }
+
+  /* ────────────────────────────────────────────────
+   * Event listeners
+   * ──────────────────────────────────────────────── */
+  document.getElementById('sl-fruits').addEventListener('input', function () {
+    n = +this.value;
+    document.getElementById('lbl-fruits').textContent = n;
+    reset();
+  });
+
+  document.getElementById('sl-pickers').addEventListener('input', function () {
+    np = +this.value;
+    document.getElementById('lbl-pickers').textContent = np;
+    reset();
+  });
+
+  document.getElementById('sl-crate').addEventListener('input', function () {
+    cs = +this.value;
+    document.getElementById('lbl-crate').textContent = cs;
+    reset();
+  });
+
+  document.getElementById('sl-speed').addEventListener('input', function () {
+    speed = +this.value;
+    document.getElementById('lbl-speed').textContent = SPEED_LBLS[speed];
+    if (running) { clearInterval(timer); timer = setInterval(tick, SPEEDS[speed]); }
+  });
+
+  document.getElementById('btn-play').addEventListener('click', function () {
+    if (idx >= steps.length - 1) return;
+    running = !running;
+    if (running) { timer = setInterval(tick, SPEEDS[speed]); }
+    else          { clearInterval(timer); }
+    render();
+  });
+
+  document.getElementById('btn-step').addEventListener('click', function () {
+    if (!running && idx < steps.length - 1) { idx++; render(); }
+  });
+
+  document.getElementById('btn-reset').addEventListener('click', reset);
+
+  /* ── Boot ── */
+  reset();
+})();
+</script>
+</body>
+</html>
